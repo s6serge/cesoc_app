@@ -9,6 +9,7 @@ import {
   resetClientPassword,
   updateWorkstation,
 } from "./api";
+import cesocLogo from "./assets/cesoc_logo.svg";
 
 const emptyOverview = {
   report: {
@@ -186,7 +187,7 @@ function DataTable({ columns, rows, renderRow, emptyMessage, pageSize = defaultP
           </thead>
           <tbody>
             {paginatedRows.length ? (
-              paginatedRows.map((row, index) => renderRow(row, (safeCurrentPage - 1) * pageSize + index))
+              paginatedRows.map((row, index) => renderRow(row, (safeCurrentPage - 1) * effectivePageSize + index))
             ) : (
               <tr>
                 <td colSpan={columns.length} className="empty-cell">
@@ -260,11 +261,11 @@ function Sidebar({ activePage, onSelectPage }) {
   return (
     <aside className="sidebar">
       <div className="brand-block">
-        <p className="eyebrow">CESOC Admin</p>
-        <h1>Console de supervision</h1>
-        <p>
-          Une interface separee pour suivre les postes, les clients et les rapports sans surcharger une seule page.
-        </p>
+        <div className="brand-logo-shell">
+          <img src={cesocLogo} alt="CESOC" className="brand-logo" />
+        </div>
+        <p className="eyebrow">Administration</p>
+        <h1>Console admin</h1>
       </div>
 
       <nav className="nav-list">
@@ -275,7 +276,7 @@ function Sidebar({ activePage, onSelectPage }) {
             className={`nav-item ${activePage === item.id ? "nav-item-active" : ""}`}
             onClick={() => onSelectPage(item.id)}
           >
-            <span>{item.label}</span>
+            <span className="nav-item-label">{item.label}</span>
             <small>{item.description}</small>
           </button>
         ))}
@@ -525,11 +526,10 @@ function WorkstationsPage({ workstations, onCreateWorkstation, onToggleWorkstati
 
 function ReportsPage({ reports, reportDays, onChangeReportDays }) {
   const exportRows = [
-    ["Date", "Connexions", "Sessions actives", "Minutes utilisees", "Travaux d'impression", "Pages imprimees", "Impressions bloquees"],
+    ["Date", "Connexions", "Minutes utilisees", "Travaux d'impression", "Pages imprimees", "Impressions bloquees"],
     ...reports.map((dailyReport) => [
       formatDateForCsv(dailyReport.date),
       dailyReport.total_connections,
-      dailyReport.active_sessions,
       dailyReport.total_minutes_used,
       dailyReport.total_print_jobs,
       dailyReport.total_pages_printed,
@@ -561,14 +561,13 @@ function ReportsPage({ reports, reportDays, onChangeReportDays }) {
         }
       >
         <DataTable
-          columns={["Date", "Connexions", "Actives", "Minutes", "Travaux", "Pages", "Impressions bloquees"]}
+          columns={["Date", "Connexions", "Minutes", "Travaux", "Pages", "Impressions bloquees"]}
           rows={reports}
           emptyMessage="Aucun rapport recent."
           renderRow={(dailyReport) => (
             <tr key={`report-${dailyReport.date}`}>
               <td>{formatDateForCsv(dailyReport.date)}</td>
               <td>{formatMetric(dailyReport.total_connections)}</td>
-              <td>{formatMetric(dailyReport.active_sessions)}</td>
               <td>{formatMetric(dailyReport.total_minutes_used)}</td>
               <td>{formatMetric(dailyReport.total_print_jobs)}</td>
               <td>{formatMetric(dailyReport.total_pages_printed)}</td>
@@ -723,16 +722,22 @@ export default function App() {
 
       <main className="content-shell">
         <header className="content-header">
-          <div>
+          <div className="content-title-group">
             <p className="eyebrow">CESOC Administration</p>
             <h2>{navItems.find((item) => item.id === activePage)?.label}</h2>
             <p className="section-copy">
               {navItems.find((item) => item.id === activePage)?.description}
             </p>
           </div>
-          <button className="primary-button" onClick={() => loadOverview()} disabled={loadingDashboard}>
-            {loadingDashboard ? "Actualisation..." : "Actualiser les donnees"}
-          </button>
+          <div className="header-actions">
+            <div className="header-status-pill">
+              <span className="status-dot" />
+              Donnees synchronisees
+            </div>
+            <button className="primary-button" onClick={() => loadOverview()} disabled={loadingDashboard}>
+              {loadingDashboard ? "Actualisation..." : "Actualiser les donnees"}
+            </button>
+          </div>
         </header>
 
         {dashboardError ? <div className="banner error-banner">{dashboardError}</div> : null}
