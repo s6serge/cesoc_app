@@ -61,6 +61,19 @@ function formatDateForCsv(value) {
   return value;
 }
 
+function formatTimestampForFilename(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+    "-",
+    pad(date.getHours()),
+    pad(date.getMinutes()),
+    pad(date.getSeconds()),
+  ].join("");
+}
+
 function formatMetric(value) {
   const numericValue = Number(value ?? 0);
   if (Number.isNaN(numericValue)) {
@@ -69,8 +82,11 @@ function formatMetric(value) {
   return new Intl.NumberFormat("fr-CA").format(numericValue);
 }
 
+const defaultPageSize = 10;
+
 function downloadCsv(filename, rows) {
-  const csvContent = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(";")).join("\n");
+  const csvRows = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(";"));
+  const csvContent = ["sep=;", ...csvRows].join("\r\n");
   const blob = new Blob([`\ufeff${csvContent}`], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -80,6 +96,26 @@ function downloadCsv(filename, rows) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+function getPaginationItems(totalPages, currentPage) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_item, index) => index + 1);
+  }
+
+  const pages = new Set([1, totalPages, currentPage, currentPage - 1, currentPage + 1]);
+  const sortedPages = [...pages].filter((page) => page >= 1 && page <= totalPages).sort((a, b) => a - b);
+  const items = [];
+
+  sortedPages.forEach((page, index) => {
+    const previousPage = sortedPages[index - 1];
+    if (previousPage && page - previousPage > 1) {
+      items.push("ellipsis");
+    }
+    items.push(page);
+  });
+
+  return items;
 }
 
 function StatCard({ label, value, accent, hint }) {
@@ -107,30 +143,100 @@ function Panel({ title, subtitle, actions, children }) {
   );
 }
 
-function DataTable({ columns, rows, renderRow, emptyMessage }) {
+function DataTable({ columns, rows, renderRow, emptyMessage, pageSize = defaultPageSize, pageSizeOptions = [] }) {
+  const [currentPage, setCurrentPage] = useState(1);
+  const [selectedPageSize, setSelectedPageSize] = useState(pageSize);
+  const effectivePageSize = pageSizeOptions.length ? selectedPageSize : pageSize;
+  const totalPages = Math.max(1, Math.ceil(rows.length / effectivePageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedRows = rows.slice((safeCurrentPage - 1) * effectivePageSize, safeCurrentPage * effectivePageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [rows, effectivePageSize]);
+
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th key={column}>{column}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length ? (
-            rows.map((row, index) => renderRow(row, index))
-          ) : (
+    <>
+      {pageSizeOptions.length ? (
+        <div className="table-toolbar">
+          <label>
+            Lignes
+            <select
+              className="page-size-select"
+              value={selectedPageSize}
+              onChange={(event) => setSelectedPageSize(Number(event.target.value))}
+            >
+              {pageSizeOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
+      <div className="table-wrap">
+        <table>
+          <thead>
             <tr>
-              <td colSpan={columns.length} className="empty-cell">
-                {emptyMessage}
-              </td>
+              {columns.map((column) => (
+                <th key={column}>{column}</th>
+              ))}
             </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {paginatedRows.length ? (
+              paginatedRows.map((row, index) => renderRow(row, (safeCurrentPage - 1) * pageSize + index))
+            ) : (
+              <tr>
+                <td colSpan={columns.length} className="empty-cell">
+                  {emptyMessage}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > effectivePageSize ? (
+        <div className="pagination-bar">
+          <span>
+            {(safeCurrentPage - 1) * effectivePageSize + 1}-{Math.min(safeCurrentPage * effectivePageSize, rows.length)} sur {rows.length}
+          </span>
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="pagination-button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={safeCurrentPage === 1}
+            >
+              Prec.
+            </button>
+            {getPaginationItems(totalPages, safeCurrentPage).map((item, index) =>
+              item === "ellipsis" ? (
+                <span key={`ellipsis-${index}`} className="pagination-ellipsis">...</span>
+              ) : (
+                <button
+                  key={`page-${item}`}
+                  type="button"
+                  className={`pagination-button ${item === safeCurrentPage ? "pagination-button-active" : ""}`}
+                  onClick={() => setCurrentPage(item)}
+                >
+                  {item}
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              className="pagination-button"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              disabled={safeCurrentPage === totalPages}
+            >
+              Suiv.
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -233,6 +339,8 @@ function DashboardPage({ overview, loading, onRefresh }) {
           <DataTable
             columns={["Email", "Utilisateur", "Poste", "Debut"]}
             rows={activeSessions}
+            pageSize={5}
+            pageSizeOptions={[5, 10, 20, 50]}
             emptyMessage="Aucune session active."
             renderRow={(sessionRow) => (
               <tr key={`active-${sessionRow.id}`}>
@@ -249,6 +357,8 @@ function DashboardPage({ overview, loading, onRefresh }) {
           <DataTable
             columns={["Email", "Utilisateur", "Statut", "Poste", "Duree"]}
             rows={recentSessions}
+            pageSize={5}
+            pageSizeOptions={[5, 10, 20, 50]}
             emptyMessage="Aucune session recente."
             renderRow={(sessionRow) => (
               <tr key={`recent-${sessionRow.id}`}>
@@ -267,6 +377,8 @@ function DashboardPage({ overview, loading, onRefresh }) {
         <DataTable
           columns={["Email", "Utilisateur", "Pages", "Statut", "Poste", "Horodatage"]}
           rows={recentPrintJobs}
+          pageSize={5}
+          pageSizeOptions={[5, 10, 20, 50]}
           emptyMessage="Aucune impression recente."
           renderRow={(job) => (
             <tr key={`print-${job.id}`}>
@@ -311,6 +423,8 @@ function ClientsPage({ clients, onResetPassword, onOpenGrantModal, busyUserId })
         <DataTable
           columns={["Email", "Nom", "Sessions", "Pages", "Bonus jour", "Active", "Derniere session", "Poste", "Actions"]}
           rows={filteredClients}
+          pageSize={10}
+          pageSizeOptions={[10, 20, 50, 100]}
           emptyMessage="Aucun client trouve."
           renderRow={(client) => (
             <tr key={`client-${client.id}`}>
@@ -377,6 +491,8 @@ function WorkstationsPage({ workstations, onCreateWorkstation, onToggleWorkstati
         <DataTable
           columns={["Nom", "Emplacement", "Etat", "Action"]}
           rows={workstations}
+          pageSize={10}
+          pageSizeOptions={[10, 20, 50, 100]}
           emptyMessage="Aucun poste configure."
           renderRow={(workstation) => (
             <tr key={`workstation-${workstation.id}`}>
@@ -437,7 +553,7 @@ function ReportsPage({ reports, reportDays, onChangeReportDays }) {
             <button
               type="button"
               className="secondary-button"
-              onClick={() => downloadCsv(`cesoc-rapports-${reportDays}-jours.csv`, exportRows)}
+              onClick={() => downloadCsv(`cesoc-rapports-${reportDays}-jours-${formatTimestampForFilename()}.csv`, exportRows)}
             >
               Exporter en CSV
             </button>
@@ -481,10 +597,13 @@ export default function App() {
   const [reports, setReports] = useState([]);
   const [workstations, setWorkstations] = useState([]);
 
-  async function loadOverview(days = reportDays) {
+  async function loadOverview(days = reportDays, options = {}) {
+    const silent = options.silent ?? false;
     const safeDays = Number.isInteger(days) ? days : reportDays;
-    setLoadingDashboard(true);
-    setDashboardError("");
+    if (!silent) {
+      setLoadingDashboard(true);
+      setDashboardError("");
+    }
 
     try {
       const [overviewPayload, clientsPayload, reportsPayload, workstationsPayload] = await Promise.all([
@@ -507,7 +626,9 @@ export default function App() {
     } catch (error) {
       setDashboardError(error.message);
     } finally {
-      setLoadingDashboard(false);
+      if (!silent) {
+        setLoadingDashboard(false);
+      }
     }
   }
 
@@ -518,7 +639,7 @@ export default function App() {
     try {
       const payload = await resetClientPassword(userId);
       setSuccessMessage(payload.message);
-      await loadOverview();
+      await loadOverview(reportDays, { silent: true });
     } catch (error) {
       setDashboardError(error.message);
     } finally {
@@ -550,7 +671,7 @@ export default function App() {
       const payload = await grantClientPages(grantModalClient.id, pages, grantReasonValue);
       setSuccessMessage(`${payload.message} Quota du jour: ${payload.total_quota_today} pages.`);
       setGrantModalClient(null);
-      await loadOverview();
+      await loadOverview(reportDays, { silent: true });
     } catch (error) {
       setDashboardError(error.message);
     } finally {
@@ -564,7 +685,7 @@ export default function App() {
     try {
       const result = await createWorkstation(payload);
       setSuccessMessage(`Poste ${result.name} ajoute.`);
-      await loadOverview();
+      await loadOverview(reportDays, { silent: true });
     } catch (error) {
       setDashboardError(error.message);
     }
@@ -577,7 +698,7 @@ export default function App() {
     try {
       const result = await updateWorkstation(workstation.id, { is_active: !workstation.is_active });
       setSuccessMessage(`Poste ${result.name} mis a jour.`);
-      await loadOverview();
+      await loadOverview(reportDays, { silent: true });
     } catch (error) {
       setDashboardError(error.message);
     } finally {

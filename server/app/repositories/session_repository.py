@@ -1,6 +1,6 @@
 """Acces aux sessions."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -35,11 +35,14 @@ def list_active(db: Session) -> list[UserSession]:
     return list(db.scalars(stmt).unique())
 
 
-def list_recent(db: Session, limit: int = 10) -> list[UserSession]:
+def list_recent(db: Session, limit: int = 10, max_age_hours: int | None = None) -> list[UserSession]:
     """Retourne les sessions les plus recentes avec relations."""
+    stmt = select(UserSession).options(joinedload(UserSession.user), joinedload(UserSession.workstation))
+    if max_age_hours is not None:
+        min_started_at = get_utc_now_naive() - timedelta(hours=max_age_hours)
+        stmt = stmt.where(UserSession.started_at >= min_started_at)
     stmt = (
-        select(UserSession)
-        .options(joinedload(UserSession.user), joinedload(UserSession.workstation))
+        stmt
         .order_by(UserSession.started_at.desc())
         .limit(limit)
     )

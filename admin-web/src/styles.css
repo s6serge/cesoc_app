@@ -337,6 +337,30 @@ select {
   overflow-x: auto;
 }
 
+.table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.table-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.page-size-select {
+  min-width: 82px;
+  border: 1px solid rgba(54, 189, 231, 0.3);
+  border-radius: 10px;
+  background: rgba(15, 25, 35, 0.76);
+  padding: 8px 10px;
+  color: var(--text-main);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -388,6 +412,56 @@ td {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pagination-button {
+  min-width: 38px;
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(54, 189, 231, 0.28);
+  background: rgba(15, 25, 35, 0.72);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.pagination-button:hover {
+  border-color: rgba(54, 189, 231, 0.56);
+}
+
+.pagination-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pagination-button-active {
+  border-color: rgba(45, 173, 117, 0.78);
+  background: rgba(45, 173, 117, 0.2);
+  color: var(--text-main);
+  font-weight: 800;
+}
+
+.pagination-ellipsis {
+  min-width: 24px;
+  text-align: center;
+  color: var(--text-muted);
 }
 
 .inline-form {
@@ -564,5 +638,14 @@ td {
 
   .modal-actions {
     flex-direction: column;
+  }
+
+  .pagination-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .pagination-controls {
+    justify-content: flex-start;
   }
 }

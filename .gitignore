@@ -31,6 +31,15 @@ coverage.xml
 build/
 dist/
 site/
+packaging/
+CESOCClient.spec
+setup_cxfreeze.py
+*.exe
+*.intunewin
+*.msi
+*.msix
+*.msixbundle
+*.zip
 node_modules/
 .npm/
 .vite/

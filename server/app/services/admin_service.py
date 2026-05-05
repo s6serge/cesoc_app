@@ -24,7 +24,7 @@ def get_admin_overview(db: Session, limit: int = 10) -> dict[str, object]:
     return {
         "report": build_daily_report(db),
         "active_sessions": session_repository.list_active(db),
-        "recent_sessions": session_repository.list_recent(db, limit=limit),
+        "recent_sessions": session_repository.list_recent(db, limit=limit, max_age_hours=48),
         "recent_print_jobs": [
             {
                 "id": job.id,
