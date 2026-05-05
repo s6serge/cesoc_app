@@ -2,15 +2,23 @@
 
 from functools import lru_cache
 from pathlib import Path
+import sys
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def get_client_env_file() -> Path:
+    """Retourne le .env client le plus proche de l'executable."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / ".env"
+    return Path.cwd() / ".env"
 
 
 class ClientSettings(BaseSettings):
     """Configuration du client desktop."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=get_client_env_file(),
         env_file_encoding="utf-8",
         extra="ignore",
     )
