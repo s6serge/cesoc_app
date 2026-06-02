@@ -28,11 +28,13 @@ class LoginView(QWidget):
         self,
         on_login: Callable[[str, str, str], None],
         on_register: Callable[[str, str, str, str], None],
+        on_quit: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._on_login = on_login
         self._on_register = on_register
+        self._on_quit = on_quit
         self._mode = "login"
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(1000)
@@ -232,6 +234,29 @@ class LoginView(QWidget):
                 color: rgba(45, 173, 117, 0.5);
                 border-color: rgba(45, 173, 117, 0.5);
             }
+            QPushButton#QuitButton {
+                min-height: 36px;
+                padding: 6px 20px;
+                border: 1px solid rgba(217, 32, 81, 0.35);
+                border-radius: 8px;
+                background: rgba(217, 32, 81, 0.07);
+                color: rgba(230, 80, 110, 0.80);
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 1px;
+            }
+            QPushButton#QuitButton:hover {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 rgba(217, 32, 81, 0.28),
+                    stop:1 rgba(160, 15, 50, 0.20));
+                border: 1px solid #d92051;
+                color: #ffffff;
+            }
+            QPushButton#QuitButton:pressed {
+                background: rgba(217, 32, 81, 0.42);
+                border: 1px solid #ff4070;
+                color: #ffffff;
+            }
             """
         )
 
@@ -285,6 +310,12 @@ class LoginView(QWidget):
         hero_layout.addWidget(hero_intro)
         hero_layout.addLayout(hero_stats)
         hero_layout.addLayout(hero_list)
+        if self._on_quit:
+            quit_button = QPushButton("Quitter")
+            quit_button.setObjectName("QuitButton")
+            quit_button.clicked.connect(self._on_quit)
+            quit_button.setFixedWidth(180)
+            hero_layout.addWidget(quit_button, alignment=Qt.AlignLeft)
         hero_layout.addStretch(1)
 
         form_panel = QFrame()

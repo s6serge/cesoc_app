@@ -1,7 +1,8 @@
 """Fenetre principale du client desktop."""
 
 from __future__ import annotations
-
+import subprocess
+import ctypes
 from datetime import datetime
 
 from PySide6.QtCore import QSettings, Qt
@@ -55,6 +56,7 @@ class MainWindow(QMainWindow):
         self.print_monitor.monitor_error.connect(self._handle_print_monitor_error)
         self._warning_thresholds_seen: set[int] = set()
         self._tray_message_shown = False
+        self._quitting = False
 
         self.setWindowTitle(self.settings.client_app_name)
         self.app_icon = get_app_icon()
@@ -62,7 +64,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(self.app_icon)
 
         self.stack = QStackedWidget()
-        self.login_view = LoginView(self.handle_login, self.handle_register)
+        self.login_view = LoginView(self.handle_login, self.handle_register,on_quit=self._handle_quit_from_login)
         self.mini_view = MiniSessionView(
             on_expand=self.show_compact_panel,
             on_logout=self.handle_logout,
@@ -537,6 +539,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         """Intercepte la fermeture pendant une session active."""
+        if self._quitting:
+            event.accept()
+            return
         if self.stack.currentWidget() is self.login_view:
             event.ignore()
             self._enter_login_mode()
@@ -594,16 +599,24 @@ class MainWindow(QMainWindow):
             self.show_from_tray()
 
     def _quit_application(self) -> None:
-        """Quitte l'application depuis la zone de notification."""
-        if self.stack.currentWidget() is self.login_view:
-            self._enter_login_mode()
-            return
         if self.current_session:
             if not self.compact_view.confirm_logout():
                 return
             self._force_logout()
         self._save_current_geometry()
+        self._quitting = True
         QApplication.instance().quit()
+        
+        # """Quitte l'application depuis la zone de notification."""
+        # if self.stack.currentWidget() is self.login_view:
+        #     self._enter_login_mode()
+        #     return
+        # if self.current_session:
+        #     if not self.compact_view.confirm_logout():
+        #         return
+        #     self._force_logout()
+        # self._save_current_geometry()
+        # QApplication.instance().quit()
 
     def _restore_window_geometry(
         self,
@@ -649,7 +662,21 @@ class MainWindow(QMainWindow):
         else:
             key = "login_geometry"
         self.ui_settings.setValue(key, self.saveGeometry())
-
+    def _handle_quit_from_login(self) -> None:
+        reply = QMessageBox.question(
+            self,
+            "Quitter l'application",
+            "Voulez-vous vraiment quitter l'application CESOC ?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply == QMessageBox.Yes:
+            if self.current_session:
+                self._force_logout()
+            self._quitting = True
+            QApplication.instance().quit()
+            ctypes.windll.user32.ExitWindowsEx(0, 0)
+            # self._quit_application()
 
 def run() -> int:
     """Lance la fenetre principale."""
