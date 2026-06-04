@@ -1,0 +1,133 @@
+# CESOC App
+
+Application de gestion des postes informatiques clients sur Windows.
+
+## MVP disponible
+
+Le MVP actuel couvre les points suivants :
+
+- connexion applicative d'un usager sur un poste
+- ouverture et fermeture d'une session
+- suivi des sessions actives
+- controle du quota quotidien d'impression
+- rapport journalier de base
+- donnees de demonstration chargees automatiquement
+
+## Structure du projet
+
+```text
+cesoc_app/
+├── client/
+├── docs/
+├── infra/
+├── server/
+├── shared/
+└── pyproject.toml
+```
+
+## Lancer le MVP
+
+1. Creer et activer le virtualenv :
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+2. Installer les dependances :
+
+```powershell
+python -m pip install -e .
+```
+
+3. Copier l'exemple d'environnement si necessaire :
+
+```powershell
+Copy-Item .env.example .env
+```
+
+4. Lancer l'API :
+
+```powershell
+python -m uvicorn server.app.main:app --reload
+```
+
+5. Ouvrir Swagger :
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+## Lancer le client desktop
+
+Une fois l'API lancee, demarrer le client Windows :
+
+```powershell
+.\.venv\Scripts\python.exe -m client.app.main
+```
+
+Le client propose :
+
+- connexion d'un usager sur un poste
+- passage en mini-interface de session apres connexion
+- affichage du poste et de la session en cours
+- minuterie locale de session
+- alertes automatiques avant fin de session
+- ouverture d'outils utiles : Internet, Word, Fichiers
+- creation d'un dossier de travail par session
+- surveillance des nouveaux jobs d'impression Windows pendant la session
+- tentative de blocage automatique d'un job si le quota quotidien est depasse
+- masquage du panneau dans la zone de notification
+- memorisation de la position et de la taille de la fenetre
+- fermeture confirmee de la session et fermeture des applis suivies
+- vue rapide centree sur le temps de session et les informations utiles
+
+## Lancer l'admin web
+
+Depuis un autre terminal :
+
+```powershell
+cd admin-web
+npm install
+npm run dev
+```
+
+Puis ouvrir :
+
+```text
+http://localhost:5173
+```
+
+## Bootstrap Windows
+
+Pour un demarrage rapide sur Windows, un script de bootstrap est disponible :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\infra\scripts\bootstrap.ps1
+```
+
+## Donnees de test
+
+Utilisateurs :
+
+- `CLI-001`
+- `CLI-002`
+- `ADM-001`
+
+Postes :
+
+- `POSTE-01`
+- `POSTE-02`
+- `POSTE-03`
+
+## Base de donnees
+
+Par defaut, le MVP utilise `SQLite` pour simplifier les tests locaux :
+
+- `sqlite:///./cesoc_mvp.db`
+
+Pour utiliser PostgreSQL, definir `DATABASE_URL` dans `.env`, par exemple :
+
+```env
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/cesoc_app
+```
