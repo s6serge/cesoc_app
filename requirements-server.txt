@@ -1,0 +1,13 @@
+# Dependances du SERVEUR uniquement (backend FastAPI).
+# Volontairement SANS PySide6 ni pywin32 : ce sont des dependances du
+# client desktop Windows, inutiles (et lourdes) sur une VM Linux headless.
+#
+# Installation : pip install -r requirements-server.txt
+
+alembic>=1.14.0
+fastapi>=0.115.0
+httpx>=0.28.0
+pydantic-settings>=2.6.0
+psycopg[binary]>=3.2.0
+sqlalchemy>=2.0.35
+uvicorn[standard]>=0.32.0
