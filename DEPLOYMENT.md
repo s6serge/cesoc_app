@@ -8,8 +8,11 @@
 ```powershell
 cd c:\Users\tiamk\Desktop\Projet_Cesoc\cesoc_app
 .venv\Scripts\Activate.ps1
-uvicorn server.app.main:app --reload --port 8000
+uvicorn server.app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+> `--host 0.0.0.0` rend le serveur joignable depuis les autres machines du réseau.
+> Pour le restreindre à la machine locale uniquement, utiliser `--host 127.0.0.1`.
 
 **Terminal 2 — Client desktop**
 ```powershell
@@ -54,6 +57,19 @@ CLIENT_API_BASE_URL=http://192.168.1.10:8000/api/v1
 
 > Si le serveur et le client sont sur la même machine, aucune modification n'est nécessaire.
 
+### Étape 2bis — Autoriser le port dans le pare-feu (machine serveur)
+
+Si le client est sur une **autre machine**, le pare-feu Windows de la machine serveur
+doit autoriser les connexions entrantes sur le port 8000. Exécuter en **administrateur**
+sur la machine serveur :
+
+```powershell
+New-NetFirewallRule -DisplayName "CESOC Server" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
+```
+
+> Le serveur écoute sur `0.0.0.0:8000` (configurable via `SERVER_HOST` / `SERVER_PORT`
+> dans `_internal\.env`). Sans cette règle, les clients distants ne pourront pas se connecter.
+
 ### Étape 3 — Lancer l'application
 
 1. Double-cliquer sur `cesoc-server.exe` — une fenêtre console s'ouvre, la laisser ouverte
@@ -71,12 +87,109 @@ Register-ScheduledTask -TaskName "CESOC Server" -Action $action -Trigger $trigge
 
 ---
 
+## Procedure C — Serveur sur une machine dediee du reseau local
+
+> Architecture cible : une machine = LE serveur (API + base de donnees SQLite).
+> Les postes clients (cesoc-client.exe) ET la console admin web s'y connectent
+> par le reseau local.
+>
+> ```text
+>        +---------------------------+
+>        |   MACHINE SERVEUR (LAN)   |
+>        |  cesoc-server.exe :8000   |
+>        |  cesoc_mvp.db (SQLite)    |
+>        +-------------+-------------+
+>                      | reseau local
+>       +--------------+--------------+
+>       |              |              |
+>  +----v----+   +-----v----+   +-----v-----+
+>  | client  |   | client   |   | admin-web |
+>  | POSTE-01|   | POSTE-02 |   | navigateur|
+>  +---------+   +----------+   +-----------+
+> ```
+
+### Étape 1 — Preparer la machine serveur
+
+1. Choisir le PC qui fera office de serveur et lui donner une **IP fixe** (reservation
+   DHCP sur le routeur, ou IP statique). Exemple retenu ici : `10.216.12.25`.
+   > Sans IP fixe, l'adresse peut changer au redemarrage et tous les clients perdraient la connexion.
+2. Copier le dossier `dist\cesoc-server\` sur cette machine, par exemple dans `C:\CESOC\server\`.
+
+### Étape 2 — Configurer le `.env` du serveur
+
+Ouvrir `C:\CESOC\server\_internal\.env` et verifier / ajuster :
+
+```ini
+SERVER_HOST=0.0.0.0
+SERVER_PORT=8000
+# Autoriser la console admin web a appeler l'API (origine = URL ou le navigateur charge l'admin-web).
+# Ajouter ici l'adresse depuis laquelle l'admin-web sera servi :
+BACKEND_CORS_ORIGINS=http://10.216.12.25:5173,http://localhost:5173,http://127.0.0.1:5173
+```
+
+> Le client desktop n'a PAS besoin de CORS (ce n'est pas un navigateur). Seul l'admin-web l'exige.
+
+### Étape 3 — Ouvrir le pare-feu de la machine serveur
+
+En **administrateur** sur la machine serveur, autoriser le port de l'API (et celui de
+l'admin-web si elle est servie depuis cette machine) :
+
+```powershell
+New-NetFirewallRule -DisplayName "CESOC Server" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
+New-NetFirewallRule -DisplayName "CESOC Admin Web" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow
+```
+
+### Étape 4 — Lancer le serveur
+
+Double-cliquer sur `cesoc-server.exe` (laisser la console ouverte), ou configurer le
+demarrage au boot (voir Procedure B, Étape 4).
+
+Verifier depuis un autre poste, dans un navigateur : `http://10.216.12.25:8000/health`
+doit renvoyer `{"status":"ok"}`.
+
+### Étape 5 — Configurer chaque poste CLIENT
+
+Sur chaque poste, copier `dist\cesoc-client\` puis dans `_internal\.env` mettre :
+
+```ini
+CLIENT_API_BASE_URL=http://10.216.12.25:8000/api/v1
+```
+
+(Un modele tout pret existe : `_internal\.env.machine-distante` — le renommer en `.env`.)
+
+### Étape 6 — Servir la console ADMIN WEB
+
+L'admin-web est une appli React (Vite). **Attention : l'URL de l'API est figee au moment
+du build** (`npm run build`). Il faut donc builder avec la bonne URL.
+
+Sur la machine qui servira l'admin-web (souvent la machine serveur elle-meme) :
+
+```powershell
+cd admin-web
+# 1. Definir l'URL de l'API AVANT le build
+"VITE_API_BASE_URL=http://10.216.12.25:8000/api/v1" | Out-File -Encoding utf8 .env
+# 2. Builder
+npm install
+npm run build
+# 3. Servir le dossier dist\ produit (exemple avec un serveur statique simple)
+npm run preview -- --host 0.0.0.0 --port 5173
+```
+
+Les administrateurs ouvrent alors `http://10.216.12.25:5173` dans leur navigateur.
+
+> L'origine `http://10.216.12.25:5173` doit figurer dans `BACKEND_CORS_ORIGINS` du serveur (Étape 2),
+> sinon le navigateur bloquera les appels a l'API.
+
+---
+
 ## Résumé rapide
 
 | Situation | Quoi faire |
 |---|---|
 | Développement (machine dev) | `uvicorn` + `python -m client.app.main` |
 | Machine cliente (même réseau) | Copier `dist\`, modifier `.env`, lancer les `.exe` |
+| **Serveur sur machine dédiée (LAN)** | **Procedure C : IP fixe + pare-feu + CORS + `.env` clients/admin** |
+| **Serveur sur une VM Linux** | **Voir le guide dédié : [docs/deploiement-serveur-linux.md](docs/deploiement-serveur-linux.md)** |
 | Serveur au boot | Tâche planifiée Windows sur `cesoc-server.exe` |
 
 ---

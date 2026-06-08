@@ -16,6 +16,8 @@ class Settings(BaseSettings):
 
     app_name: str = "CESOC API"
     api_v1_prefix: str = "/api/v1"
+    server_host: str = "0.0.0.0"
+    server_port: int = 8000
     database_url: str = "sqlite:///./cesoc_mvp.db"
     default_session_limit_minutes: int = 60
     default_daily_print_quota: int = 10
