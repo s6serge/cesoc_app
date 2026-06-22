@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from server.app.api.deps import get_db
 from server.app.schemas import (
+    AdminLoginRequest,
+    AdminLoginResponse,
     LoginRequest,
     LoginResponse,
     PasswordChangeRequest,
@@ -12,10 +14,22 @@ from server.app.schemas import (
     RegisterRequest,
     RegisterResponse,
 )
-from server.app.services.auth_service import change_user_password, login_user, register_user
+from server.app.services.auth_service import (
+    authenticate_admin,
+    change_user_password,
+    login_user,
+    register_user,
+)
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.post("/admin/login", response_model=AdminLoginResponse)
+def admin_login(payload: AdminLoginRequest, db: Session = Depends(get_db)) -> AdminLoginResponse:
+    """Verifie les identifiants d'un administrateur (usage local, sans jeton)."""
+    user = authenticate_admin(db, payload.email, payload.password)
+    return AdminLoginResponse(message="Connexion administrateur reussie.", user=user)
 
 
 @router.post("/login", response_model=LoginResponse)

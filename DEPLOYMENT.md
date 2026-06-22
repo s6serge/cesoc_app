@@ -40,11 +40,16 @@ Copie les deux dossiers sur la machine cible (clé USB, partage réseau, etc.) :
 
 ### Étape 2 — Configurer le `.env` du client
 
-Si le serveur tourne sur une **autre machine**, ouvre le fichier :
+Si le serveur tourne sur une **autre machine**, ouvre le fichier `.env` situé **à côté de
+`cesoc-client.exe`** (et NON celui dans `_internal\`) :
 
 ```
-cesoc-client\_internal\.env
+cesoc-client\.env          ← celui-ci (a cote du .exe)
 ```
+
+> ⚠️ Le client lit en priorité le `.env` placé **à côté de l'exécutable**. S'il n'existe
+> pas, créez-le (vous pouvez copier celui de `_internal\`). Le `.env` dans `_internal\` sert
+> seulement de valeur par défaut embarquée.
 
 Et remplace la ligne :
 ```ini
