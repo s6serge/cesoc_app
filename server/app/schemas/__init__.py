@@ -10,7 +10,14 @@ from server.app.schemas.admin import (
     WorkstationCreateRequest,
     WorkstationUpdateRequest,
 )
-from server.app.schemas.auth import LoginRequest, LoginResponse, RegisterRequest, RegisterResponse
+from server.app.schemas.auth import (
+    AdminLoginRequest,
+    AdminLoginResponse,
+    LoginRequest,
+    LoginResponse,
+    RegisterRequest,
+    RegisterResponse,
+)
 from server.app.schemas.auth import PasswordChangeRequest, PasswordChangeResponse
 from server.app.schemas.print_job import (
     ObservedPrintRequest,
@@ -24,6 +31,8 @@ from server.app.schemas.user import UserRead
 from server.app.schemas.workstation import WorkstationRead
 
 __all__ = [
+    "AdminLoginRequest",
+    "AdminLoginResponse",
     "AdminOverviewResponse",
     "AdminClientRead",
     "DailyReportResponse",

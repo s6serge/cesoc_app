@@ -54,6 +54,26 @@ def login_user(db: Session, email: str, password: str, workstation_name: str):
     return user, created_session
 
 
+def authenticate_admin(db: Session, email: str, password: str):
+    """Valide les identifiants d'un administrateur (sans ouvrir de session poste)."""
+    invalid_credentials = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Identifiants invalides.",
+    )
+
+    user = user_repository.get_by_email(db, email)
+    if not user or not user.is_active:
+        raise invalid_credentials
+    if not verify_password(password, user.password_hash):
+        raise invalid_credentials
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acces reserve aux administrateurs.",
+        )
+    return user
+
+
 def change_user_password(db: Session, email: str, current_password: str, new_password: str) -> None:
     """Permet a un utilisateur connecte de modifier son mot de passe."""
     user = user_repository.get_by_email(db, email)

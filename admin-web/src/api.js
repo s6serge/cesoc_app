@@ -38,6 +38,13 @@ async function request(path, options = {}) {
   return response.json();
 }
 
+export async function adminLogin(email, password) {
+  return request("/auth/admin/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
 export async function listWorkstations() {
   return request("/catalog/workstations");
 }

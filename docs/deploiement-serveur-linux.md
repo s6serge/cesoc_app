@@ -1,399 +1,408 @@
-# Déploiement du serveur CESOC sur une VM Linux — Guide complet (de zéro)
+# Déploiement du serveur CESOC sur une VM Linux — Guide complet (vérifié)
 
-Ce guide décrit, étape par étape, comment installer et configurer le **serveur CESOC**
-(l'API backend + la base de données) sur une **machine virtuelle Linux**, de manière à ce
-que les **postes clients Windows** (`cesoc-client.exe`) et la **console admin web** y
-accèdent via le réseau.
+Installation du **serveur CESOC** (API FastAPI + base PostgreSQL + console admin web via
+Nginx) sur une **VM Linux (Ubuntu Server)**, pour que les **postes clients Windows**
+(`cesoc-client.exe`) et la **console admin** y accèdent par le réseau.
 
-> Les exécutables Windows du dossier `dist\` ne fonctionnent PAS sous Linux.
-> Sur Linux, le serveur tourne **depuis le code source Python** (FastAPI est multiplateforme).
+> Les `.exe` du dossier `dist\` sont Windows uniquement. Sur Linux, le serveur tourne
+> **depuis le code source Python** (FastAPI est multiplateforme).
 
 ---
 
-## 0. Vue d'ensemble
+## 0. Conventions de ce guide
 
-```text
-              +----------------------------------+
-              |        VM LINUX (serveur)        |
-              |  Ubuntu Server 24.04 LTS         |
-              |  - API FastAPI (uvicorn) :8000   |
-              |  - Base de donnees (SQLite ou    |
-              |    PostgreSQL)                   |
-              |  - (option) Nginx + admin-web    |
-              +----------------+-----------------+
-                               | reseau local (LAN)
-            +------------------+------------------+
-            |                  |                  |
-      +-----v-----+      +-----v-----+      +-----v------+
-      | POSTE-01  |      | POSTE-02  |      | admin-web  |
-      | client    |      | client    |      | navigateur |
-      | Windows   |      | Windows   |      |            |
-      +-----------+      +-----------+      +------------+
-```
-
-**Hypothèses de ce guide** (à adapter à votre contexte) :
-
-| Élément | Valeur d'exemple |
+| Élément | Valeur retenue (à adapter) |
 |---|---|
-| OS de la VM | Ubuntu Server 24.04 LTS (64 bits) |
-| IP fixe de la VM | `192.168.1.50` |
-| Utilisateur Linux applicatif | `cesoc` |
-| Dossier d'installation | `/opt/cesoc` |
+| OS de la VM | Ubuntu Server 24.04 LTS |
+| IP de la VM | `10.216.10.38` |
+| Dépôt Git | `https://github.com/s6serge/cesoc_app.git` |
+| **Racine du projet sur le serveur** | **`/opt/cesoc_app`** (un seul chemin, partout) |
+| Utilisateur système applicatif | `cesoc` |
+| Base PostgreSQL | base `cesoc_print_db`, user `cesoc`, mdp `cesoc123` |
 | Port de l'API | `8000` |
+| Port de l'admin web (Nginx) | `80` |
 
-> Remplacez `192.168.1.50` par l'IP réelle de votre VM partout dans ce document.
-
----
-
-## 1. Créer la machine virtuelle
-
-Avec votre hyperviseur (VirtualBox, VMware, Hyper-V, Proxmox…) :
-
-1. Télécharger l'image **Ubuntu Server 24.04 LTS** : <https://ubuntu.com/download/server>
-2. Créer une VM avec au minimum :
-   - **2 vCPU**, **2 Go de RAM**, **20 Go de disque** (suffisant pour ce MVP)
-   - **Carte réseau en mode « Pont / Bridged »** ⚠️
-     > Le mode « Bridged » donne à la VM une IP sur votre réseau local, visible des
-     > postes clients. Le mode « NAT » par défaut **isole** la VM et empêche les clients
-     > de la joindre — à éviter.
-3. Démarrer la VM sur l'ISO et suivre l'installateur Ubuntu :
-   - Cocher **« Install OpenSSH server »** pour pouvoir administrer à distance.
-   - Créer l'utilisateur administrateur (ex. `kevin`).
+> ⚠️ Remplacez `10.216.10.34` par l'IP réelle de votre VM **partout** dans ce document.
+> ⚠️ `cesoc123` est un mot de passe d'exemple : mettez un mot de passe solide en production.
 
 ---
 
-## 2. Premier accès et mise à jour
+## 1. Réseau de la VM (important)
 
-Depuis votre PC Windows, ouvrez un terminal (PowerShell) et connectez-vous en SSH :
+Configurez la carte réseau de la VM en **« Accès par pont / Bridged »** dans votre
+hyperviseur, **avant** l'installation d'Ubuntu. Ainsi la VM reçoit automatiquement (DHCP)
+une IP, une passerelle et un DNS valides sur votre réseau local.
+
+> **Dans ce cas, aucune configuration Netplan n'est nécessaire.** (Ne configurez une IP
+> statique que si votre réseau l'exige — une mauvaise passerelle/DNS casse l'accès internet.)
+
+Vérifier que la VM a bien le réseau :
 
 ```bash
-ssh kevin@192.168.1.50
+ip a                      # doit montrer une IP type 10.216.x.x
+getent hosts github.com   # doit renvoyer une IP (DNS OK)
 ```
 
-Mettez le système à jour :
+> Sur un réseau d'entreprise/école, `ping` est souvent bloqué : utilisez `getent` / `curl`
+> pour tester, pas `ping`.
+
+---
+
+## 2. Mise à jour et paquets système
 
 ```bash
 sudo apt update && sudo apt upgrade -y
+sudo apt install -y python3 python3-venv python3-pip git postgresql postgresql-contrib nginx ufw
+```
+
+> Note : `postgresql-contrib` (avec le tiret).
+
+Vérifier les versions :
+
+```bash
+python3 --version    # doit afficher 3.12.x ou plus
+psql --version
+nginx -v
 ```
 
 ---
 
-## 3. Donner une IP fixe à la VM
+## 3. Créer la base PostgreSQL
 
-Indispensable : sans IP fixe, l'adresse peut changer au redémarrage et tous les clients
-perdent la connexion.
-
-> Le plus simple et le plus robuste : faire une **réservation DHCP** sur votre box/routeur
-> (associer l'adresse MAC de la VM à une IP fixe). Si vous préférez configurer côté Linux,
-> suivez ci-dessous.
-
-Identifier l'interface réseau :
+Ouvrir l'invite PostgreSQL :
 
 ```bash
-ip a
+sudo -u postgres psql
 ```
 
-(Notez le nom, souvent `ens33`, `enp0s3` ou `eth0`.)
+Dans l'invite `postgres=#`, exécuter :
 
-Éditer la configuration Netplan :
+```sql
+CREATE USER cesoc WITH PASSWORD 'cesoc123';
+CREATE DATABASE cesoc_print_db OWNER cesoc;
+GRANT ALL PRIVILEGES ON DATABASE cesoc_print_db TO cesoc;
+\q
+```
+
+Tester la connexion (mêmes identifiants que ci-dessus — cohérence indispensable) :
 
 ```bash
-sudo nano /etc/netplan/50-cloud-init.yaml
+psql "postgresql://cesoc:cesoc123@localhost:5432/cesoc_print_db"
 ```
 
-Exemple de contenu (adapter le nom d'interface, l'IP et la passerelle) :
-
-```yaml
-network:
-  version: 2
-  ethernets:
-    ens33:
-      dhcp4: no
-      addresses:
-        - 192.168.1.50/24
-      routes:
-        - to: default
-          via: 192.168.1.1
-      nameservers:
-        addresses: [192.168.1.1, 8.8.8.8]
-```
-
-Appliquer :
-
-```bash
-sudo netplan apply
-```
-
-Vérifier : `ip a` doit afficher `192.168.1.50`.
+Si l'invite `cesoc_print_db=>` s'ouvre, c'est bon → quitter avec `\q`.
 
 ---
 
-## 4. Installer les prérequis (Python, git)
+## 4. Créer l'utilisateur système et le dossier de l'app
 
-Le projet exige **Python 3.12+**. Ubuntu 24.04 fournit Python 3.12 par défaut.
+On évite de lancer l'API en root.
 
 ```bash
-sudo apt install -y python3 python3-venv python3-pip git
-python3 --version   # doit afficher 3.12.x ou plus
+sudo adduser --system --group --home /opt/cesoc_app cesoc
+sudo mkdir -p /opt/cesoc_app
+sudo chown -R cesoc:cesoc /opt/cesoc_app
 ```
 
 ---
 
-## 5. Récupérer le code du serveur sur la VM
+## 5. Récupérer le projet
 
-Deux options.
-
-### Option A — Cloner depuis un dépôt Git (recommandé)
+### Option A — Git (si la VM a accès à internet)
 
 ```bash
-sudo mkdir -p /opt/cesoc
-sudo chown $USER:$USER /opt/cesoc
-git clone <URL_DE_VOTRE_DEPOT> /opt/cesoc
+sudo -u cesoc git clone https://github.com/s6serge/cesoc_app.git /opt/cesoc_app
 ```
 
-### Option B — Copier les fichiers depuis le PC Windows (sans Git)
+### Option B — Copier depuis le PC Windows (si pas d'accès internet sur la VM)
 
-Depuis PowerShell sur votre PC Windows (`scp` est inclus dans Windows 10/11) :
+Sur le **PC Windows** (PowerShell) :
 
 ```powershell
-scp -r c:\Users\tiamk\Desktop\Projet_Cesoc\cesoc_app kevin@192.168.1.50:/tmp/cesoc_app
+scp -r c:\Users\tiamk\Desktop\Projet_Cesoc\cesoc_app\* backappli@10.216.10.34:/tmp/cesoc_app
 ```
 
 Puis sur la VM :
 
 ```bash
-sudo mkdir -p /opt/cesoc
-sudo mv /tmp/cesoc_app/* /opt/cesoc/
+sudo cp -r /tmp/cesoc_app/* /opt/cesoc_app/
+sudo chown -R cesoc:cesoc /opt/cesoc_app
 ```
 
-> Vous n'avez besoin que des dossiers `server/`, `shared/` (s'il existe), des fichiers
-> `pyproject.toml`, `requirements-server.txt`, `alembic.ini`, `server_entry.py` et `.env`.
-> Les dossiers `client/`, `admin-web/node_modules/`, `.venv/`, `dist/`, `build/` sont inutiles
-> sur le serveur (ne pas copier `.venv` : il est spécifique à Windows).
+> Vérifier la présence des éléments clés :
+> ```bash
+> ls /opt/cesoc_app          # doit contenir : server/  admin-web/  pyproject.toml  requirements-server.txt  alembic.ini  .env.example
+> ```
 
 ---
 
-## 6. Créer l'environnement Python et installer les dépendances
+## 6. Installer le backend (sans PySide6)
 
 ```bash
-cd /opt/cesoc
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements-server.txt
+cd /opt/cesoc_app
+sudo -u cesoc python3 -m venv .venv
+sudo -u cesoc .venv/bin/pip install --upgrade pip
+sudo -u cesoc .venv/bin/pip install -r requirements-server.txt
 ```
 
-> On utilise `requirements-server.txt` (et non `requirements.txt`) pour **ne pas installer
-> PySide6** — la lourde bibliothèque graphique du client desktop, inutile sur un serveur.
+> ⚠️ On installe **`requirements-server.txt`** (et PAS `requirements.txt`) : ce dernier
+> contient **PySide6** (interface graphique du client desktop), inutile et très lourde sur
+> un serveur.
 
 ---
 
-## 7. Configurer le fichier `.env` du serveur
+## 7. Configurer le `.env` du serveur
 
 ```bash
-nano /opt/cesoc/.env
+cd /opt/cesoc_app
+sudo -u cesoc cp .env.example .env
+sudo -u cesoc nano .env
 ```
 
-Contenu minimal pour un serveur LAN :
+Modifier ces lignes (ajouter `SERVER_HOST/SERVER_PORT` si absentes) :
 
 ```ini
-APP_NAME=CESOC API
-API_V1_PREFIX=/api/v1
-
-# Le serveur ecoute sur toutes les interfaces -> joignable depuis le LAN
+# Ecoute sur toutes les interfaces -> joignable depuis le LAN
 SERVER_HOST=0.0.0.0
 SERVER_PORT=8000
 
-# Base de donnees (voir section 8)
-DATABASE_URL=sqlite:///./cesoc_mvp.db
+# Base PostgreSQL : pilote psycopg3 OBLIGATOIRE -> prefixe "+psycopg"
+DATABASE_URL=postgresql+psycopg://cesoc:cesoc123@localhost:5432/cesoc_print_db
 
-DEFAULT_SESSION_LIMIT_MINUTES=60
-DEFAULT_DAILY_PRINT_QUOTA=10
-APP_TIMEZONE=America/New_York
-
-# Origines autorisees pour la console admin web (navigateur).
-# Mettre l'URL depuis laquelle l'admin-web est servi (voir section 12).
-BACKEND_CORS_ORIGINS=http://192.168.1.50:5173,http://localhost:5173
+# Origine de la console admin web (voir section 11).
+# Avec le Nginx-proxy de ce guide, le front est en meme origine -> cette ligne
+# devient facultative. La laisser pour le mode "sans proxy".
+BACKEND_CORS_ORIGINS=http://10.216.10.34,http://10.216.10.34:5173
 ```
 
-> Le **client desktop** n'a pas besoin de CORS (ce n'est pas un navigateur).
-> Seule la **console admin web** l'exige.
+> ⚠️ Le préfixe **`postgresql+psycopg://`** est indispensable. Une URL `postgresql://`
+> simple fait échouer SQLAlchemy (il chercherait psycopg2, non installé).
+>
+> Le **client desktop** n'a pas besoin de CORS (ce n'est pas un navigateur) ; seul l'admin web l'exige.
 
 ---
 
-## 8. Choisir la base de données
+## 8. Créer les tables de la base
 
-### Option A — SQLite (le plus simple)
+Le code crée les tables automatiquement au premier démarrage (`init_db()` →
+`Base.metadata.create_all()`), avec déjà le schéma final (`email`, `password_hash`).
+**Pour une base neuve, démarrer le serveur (section 9) suffit — ne lancez PAS Alembic.**
 
-Rien à installer. Le fichier `cesoc_mvp.db` est créé automatiquement au premier démarrage
-(`init_db()` crée les tables). Garder dans `.env` :
+> ❌ **Ne lancez PAS `alembic upgrade head` sur une base vierge.** L'unique migration
+> existante (`20260424_rename_external_id_to_email`) **modifie** la table `users` au lieu de
+> la créer (elle suppose une ancienne base SQLite) → sur une base neuve elle échoue avec
+> `NoSuchTableError: users`.
+>
+> ❌ Ne lancez pas non plus `alembic revision --autogenerate` (créerait un doublon).
 
-```ini
-DATABASE_URL=sqlite:///./cesoc_mvp.db
-```
-
-> Convient à un petit parc. SQLite gère mal les écritures **simultanées** massives ;
-> si beaucoup de postes écrivent en même temps, préférer PostgreSQL.
-
-### Option B — PostgreSQL (recommandé pour un usage multi-postes)
-
-Le projet inclut déjà le pilote `psycopg`. Installer PostgreSQL :
+Optionnel — pour synchroniser l'état d'Alembic **après** que `init_db()` a créé les tables
+(évite que la migration ne se rejoue plus tard), marquez la base comme déjà à jour, sans
+exécuter la migration :
 
 ```bash
-sudo apt install -y postgresql
-sudo -u postgres psql -c "CREATE USER cesoc WITH PASSWORD 'motdepasse_solide';"
-sudo -u postgres psql -c "CREATE DATABASE cesoc OWNER cesoc;"
+cd /opt/cesoc_app
+sudo -u cesoc .venv/bin/python -m alembic stamp head
 ```
-
-Dans `.env`, remplacer la ligne `DATABASE_URL` par :
-
-```ini
-DATABASE_URL=postgresql+psycopg://cesoc:motdepasse_solide@localhost:5432/cesoc
-```
-
-Les tables seront créées automatiquement au démarrage. (Pour gérer les évolutions de schéma,
-on peut aussi utiliser Alembic : `alembic upgrade head`.)
 
 ---
 
-## 9. Test manuel du serveur
-
-Toujours dans le venv activé :
+## 9. Test manuel (avant le service)
 
 ```bash
-cd /opt/cesoc
-source .venv/bin/activate
-uvicorn server.app.main:app --host 0.0.0.0 --port 8000
+cd /opt/cesoc_app
+sudo -u cesoc .venv/bin/python -m uvicorn server.app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Depuis votre PC Windows, ouvrez dans un navigateur :
+Depuis le **PC Windows**, dans un navigateur :
 
-```text
-http://192.168.1.50:8000/health
-```
+- `http://10.216.10.34:8000/health` → doit renvoyer `{"status":"ok"}`
+- `http://10.216.10.34:8000/docs` → documentation interactive de l'API
 
-- Réponse attendue : `{"status":"ok"}`
-- La doc interactive de l'API : `http://192.168.1.50:8000/docs`
+Si OK, arrêter avec `Ctrl + C` et passer au service (section 10).
 
-Si ça marche, arrêter avec `Ctrl + C` et passer au service systemd (étape 10).
-
-> Si la page ne répond pas depuis le PC Windows mais fonctionne en local sur la VM
-> (`curl http://127.0.0.1:8000/health`), c'est le **pare-feu** — voir étape 11.
+> Ça marche en local sur la VM (`curl http://127.0.0.1:8000/health`) mais pas depuis
+> Windows ? → pare-feu (section 12).
 
 ---
 
-## 10. Lancer le serveur comme service (démarrage automatique)
-
-On crée un **service systemd** : le serveur démarre au boot et redémarre en cas de plantage.
-
-Créer un utilisateur applicatif dédié (sécurité) :
+## 10. Service systemd (démarrage auto + redémarrage)
 
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin cesoc
-sudo chown -R cesoc:cesoc /opt/cesoc
+sudo nano /etc/systemd/system/cesoc-api.service
 ```
 
-Créer le fichier de service :
-
-```bash
-sudo nano /etc/systemd/system/cesoc-server.service
-```
-
-Contenu :
+Contenu **corrigé** (module `server.app.main:app`, dossier `/opt/cesoc_app`) :
 
 ```ini
 [Unit]
-Description=CESOC API Server
+Description=CESOC Print System - API FastAPI
 After=network.target postgresql.service
 
 [Service]
-Type=simple
 User=cesoc
 Group=cesoc
-WorkingDirectory=/opt/cesoc
-Environment="PATH=/opt/cesoc/.venv/bin"
-ExecStart=/opt/cesoc/.venv/bin/uvicorn server.app.main:app --host 0.0.0.0 --port 8000
+WorkingDirectory=/opt/cesoc_app
+EnvironmentFile=/opt/cesoc_app/.env
+ExecStart=/opt/cesoc_app/.venv/bin/python -m uvicorn server.app.main:app --host 0.0.0.0 --port 8000
 Restart=always
-RestartSec=3
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 ```
 
+> ❌ Pièges évités : pas de dossier `backend/`, et le module n'est PAS `app.main:app`
+> mais bien **`server.app.main:app`**.
+
 Activer et démarrer :
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable cesoc-server
-sudo systemctl start cesoc-server
-sudo systemctl status cesoc-server     # doit afficher "active (running)"
+sudo systemctl enable cesoc-api
+sudo systemctl start cesoc-api
+sudo systemctl status cesoc-api      # doit afficher "active (running)"
 ```
 
-Consulter les logs en direct :
+Logs en direct :
 
 ```bash
-journalctl -u cesoc-server -f
+sudo journalctl -u cesoc-api -f
 ```
 
 ---
 
-## 11. Ouvrir le pare-feu
+## 11. Console admin web (Nginx)
 
-Ubuntu utilise `ufw`. Autoriser SSH (pour ne pas se verrouiller dehors) puis l'API :
-
-```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 8000/tcp        # API
-sudo ufw allow 5173/tcp        # admin-web (si servie depuis cette VM, voir section 12)
-sudo ufw enable
-sudo ufw status                # verifier les regles
-```
-
----
-
-## 12. Servir la console admin web
-
-L'admin-web est une application React (Vite). **L'URL de l'API y est figée au moment du
-build** (`VITE_API_BASE_URL`). Il faut donc builder avec la bonne URL.
-
-### Builder (sur n'importe quelle machine avec Node.js, ou sur la VM)
-
-Installer Node.js si besoin (sur la VM) :
+### 11.1 Installer Node.js et builder le front
 
 ```bash
 sudo apt install -y nodejs npm
+cd /opt/cesoc_app/admin-web
+sudo -u cesoc npm install
+```
+
+Créer le fichier d'environnement de build (Vite lit `.env.production` en mode build) :
+
+```bash
+sudo -u cesoc nano .env.production
+```
+
+Contenu (voir le choix d'URL ci-dessous) :
+
+```ini
+VITE_API_BASE_URL=http://10.216.10.34/api/v1
 ```
 
 Builder :
 
 ```bash
-cd /opt/cesoc/admin-web
-echo "VITE_API_BASE_URL=http://192.168.1.50:8000/api/v1" > .env
-npm install
-npm run build          # genere le dossier dist/
+sudo -u cesoc npm run build       # genere admin-web/dist/
 ```
 
-### Servir le résultat
+> ⚠️ `VITE_API_BASE_URL` est **figée au moment du build**. Si vous la changez, il faut
+> **rebuilder** (`npm run build`).
+>
+> ℹ️ **Priorité des fichiers `.env`** : en mode build, Vite charge `.env.production`
+> **par-dessus** `.env`. Un `admin-web/.env` de développement laissé sur
+> `http://127.0.0.1:8000/api/v1` n'a donc **aucun impact** sur le serveur : c'est bien la
+> valeur de `.env.production` ci-dessus qui est compilée. Gardez le `127.0.0.1` en local,
+> et l'IP du serveur uniquement dans `.env.production` sur la VM.
 
-Option simple (serveur statique de Vite, pour tester) :
+### 11.2 Publier le build et configurer Nginx (avec proxy /api — recommandé)
 
 ```bash
-npm run preview -- --host 0.0.0.0 --port 5173
+sudo mkdir -p /var/www/cesoc-admin
+sudo cp -r /opt/cesoc_app/admin-web/dist/* /var/www/cesoc-admin/
+sudo nano /etc/nginx/sites-available/cesoc-admin
 ```
 
-Option propre (Nginx) :
+Contenu — **ce proxy `/api/` évite tout problème de CORS** (front et API sur la même origine) :
+
+```nginx
+server {
+    listen 80;
+    server_name 10.216.10.34;
+
+    root /var/www/cesoc-admin;
+    index index.html;
+
+    # Les appels /api/... sont transmis au backend FastAPI
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # L'application React (routes front)
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Activer le site et désactiver le site par défaut (qui occupe aussi le port 80) :
 
 ```bash
-sudo apt install -y nginx
-sudo cp -r /opt/cesoc/admin-web/dist/* /var/www/html/
-# Nginx sert alors l'admin-web sur http://192.168.1.50/  (port 80)
-sudo ufw allow 80/tcp
+sudo ln -s /etc/nginx/sites-available/cesoc-admin /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t                 # doit afficher "syntax is ok" + "test is successful"
+sudo systemctl reload nginx
 ```
 
-> ⚠️ Quelle que soit l'URL où l'admin-web est servi (`:5173` ou `:80`), cette origine
-> **doit** figurer dans `BACKEND_CORS_ORIGINS` du serveur (étape 7), sinon le navigateur
-> bloquera les appels à l'API. Après modification du `.env`, redémarrer le service :
-> `sudo systemctl restart cesoc-server`.
+> ❌ Pièges évités : pas de `Sudo Mkdir /etc/sites/enabled` (commande inexistante).
+> Le dossier `/etc/nginx/sites-enabled` existe déjà ; on y crée juste le lien.
+
+Tester depuis le PC Windows : `http://10.216.10.34`
+
+### 11.3 Variante SANS proxy Nginx
+
+Si vous ne voulez pas du proxy, le front doit viser l'API **avec le port** :
+
+```ini
+VITE_API_BASE_URL=http://10.216.10.34:8000/api/v1
+```
+
+…et dans ce cas il **faut** que `BACKEND_CORS_ORIGINS` (section 7) contienne l'origine du
+front (`http://10.216.10.34`), puis `sudo systemctl restart cesoc-api`.
+
+### 11.4 Créer le compte administrateur
+
+La console admin exige un compte avec le rôle **`admin`**. Aucun n'est créé
+automatiquement : il faut le créer une fois, sinon le login renverra
+**« Identifiants invalides »**.
+
+> ⚠️ Prérequis : les tables doivent déjà exister. Lancez donc cette commande **après** que
+> l'API a démarré au moins une fois (section 9 ou service actif section 10).
+
+Depuis la racine du projet (pour que le script lise le bon `.env` → la base PostgreSQL) :
+
+```bash
+cd /opt/cesoc_app
+sudo -u cesoc .venv/bin/python -m server.scripts.create_admin \
+    --email admin@cesoc.local --password "UnMotDePasseSolide"
+```
+
+> Si l'email existe déjà, le compte est **promu** au rôle `admin` et son mot de passe est
+> mis à jour. Vérifier la création :
+>
+> ```bash
+> sudo -u cesoc .venv/bin/python -c "from sqlalchemy import select; from server.app.db.session import SessionLocal; from server.app.models import User; db=SessionLocal();
+> [print(u.email, u.role) for u in db.scalars(select(User).where(User.role=='admin'))] or print('Aucun admin')"
+> ```
+
+Connectez-vous ensuite sur `http://10.216.10.34` avec cet email et ce mot de passe.
+
+---
+
+## 12. Pare-feu (ufw)
+
+```bash
+sudo ufw allow OpenSSH        # ne pas se verrouiller dehors
+sudo ufw allow 80/tcp         # admin web (Nginx)
+sudo ufw allow 8000/tcp       # API (utile si acces direct sans proxy)
+sudo ufw enable
+sudo ufw status
+```
 
 ---
 
@@ -402,45 +411,37 @@ sudo ufw allow 80/tcp
 Sur chaque poste, dans `cesoc-client\_internal\.env` :
 
 ```ini
-CLIENT_API_BASE_URL=http://192.168.1.50:8000/api/v1
+CLIENT_API_BASE_URL=http://10.216.10.34:8000/api/v1
 ```
 
-Un modèle prêt existe déjà : `dist\cesoc-client\_internal\.env.machine-distante`
-(à adapter avec l'IP de la VM, puis renommer en `.env`).
+> Le client desktop appelle directement l'API sur le port 8000 (il n'utilise pas Nginx).
+> Un modèle existe : `dist\cesoc-client\_internal\.env.machine-distante`.
 
 ---
 
-## 14. Sauvegarde de la base de données
-
-### SQLite
-
-Le fichier `/opt/cesoc/cesoc_mvp.db` contient toutes les données. Sauvegarde simple :
+## 14. Sauvegarde de la base PostgreSQL
 
 ```bash
-sudo cp /opt/cesoc/cesoc_mvp.db /opt/cesoc/backups/cesoc_mvp_$(date +%F).db
+sudo mkdir -p /opt/cesoc_app/backups
+sudo -u postgres pg_dump cesoc_print_db > /opt/cesoc_app/backups/cesoc_$(date +%F).sql
 ```
 
-(Pensez à créer `/opt/cesoc/backups` et, idéalement, une tâche `cron`.)
-
-### PostgreSQL
-
-```bash
-sudo -u postgres pg_dump cesoc > /opt/cesoc/backups/cesoc_$(date +%F).sql
-```
+(Idéalement, planifier via `cron`.)
 
 ---
 
-## 15. Commandes utiles (mémo)
+## 15. Mémo commandes
 
 | Besoin | Commande |
 |---|---|
-| État du serveur | `sudo systemctl status cesoc-server` |
-| Redémarrer le serveur | `sudo systemctl restart cesoc-server` |
-| Arrêter le serveur | `sudo systemctl stop cesoc-server` |
-| Voir les logs en direct | `journalctl -u cesoc-server -f` |
+| État de l'API | `sudo systemctl status cesoc-api` |
+| Redémarrer l'API | `sudo systemctl restart cesoc-api` |
+| Logs API en direct | `sudo journalctl -u cesoc-api -f` |
 | Tester l'API en local | `curl http://127.0.0.1:8000/health` |
-| Mettre à jour le code | `cd /opt/cesoc && git pull && sudo systemctl restart cesoc-server` |
-| Voir les règles pare-feu | `sudo ufw status` |
+| Recharger Nginx | `sudo systemctl reload nginx` |
+| Tester la conf Nginx | `sudo nginx -t` |
+| Mettre à jour le code | `cd /opt/cesoc_app && sudo -u cesoc git pull && sudo systemctl restart cesoc-api` |
+| Rebuild du front | `cd /opt/cesoc_app/admin-web && sudo -u cesoc npm run build && sudo cp -r dist/* /var/www/cesoc-admin/` |
 
 ---
 
@@ -448,9 +449,14 @@ sudo -u postgres pg_dump cesoc > /opt/cesoc/backups/cesoc_$(date +%F).sql
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| `/health` OK sur la VM mais pas depuis Windows | Pare-feu ou réseau NAT | `sudo ufw allow 8000/tcp` ; vérifier carte réseau en mode Bridged |
-| Le client distant ne se connecte pas | `CLIENT_API_BASE_URL` pointe sur `127.0.0.1` | Mettre l'IP de la VM dans le `.env` du client |
-| Admin-web : erreurs CORS dans la console du navigateur | Origine absente de `BACKEND_CORS_ORIGINS` | Ajouter l'URL de l'admin-web, puis `systemctl restart cesoc-server` |
-| Admin-web appelle la mauvaise API | `VITE_API_BASE_URL` mauvais au build | Corriger `.env` puis **rebuilder** (`npm run build`) |
-| Le service ne démarre pas | Erreur Python / dépendance | `journalctl -u cesoc-server -e` pour lire l'erreur |
-| L'IP de la VM a changé | Pas d'IP fixe | Réservation DHCP ou Netplan (étape 3) |
+| Service `cesoc-api` ne démarre pas | Mauvais module / dossier | Vérifier `WorkingDirectory=/opt/cesoc_app` et `server.app.main:app` ; lire `journalctl -u cesoc-api -e` |
+| `ModuleNotFoundError` / `psycopg2` | URL DB sans `+psycopg` | Utiliser `postgresql+psycopg://...` |
+| `password authentication failed` | Identifiants DB incohérents | Aligner user/mdp/base entre PostgreSQL et `.env` |
+| `/health` OK sur VM, KO depuis Windows | Pare-feu | `sudo ufw allow 8000/tcp` (et `80/tcp`) |
+| Admin web : « Identifiants invalides » au login | Aucun compte `admin` en base | Créer l'admin (section 11.4) ; vérifier qu'on l'a créé dans **la base utilisée par le service** (même `.env`/`DATABASE_URL`) |
+| Admin web : « Failed to fetch » au login | `VITE_API_BASE_URL` injoignable (mauvaise IP, ou `127.0.0.1` côté distant) | Mettre l'IP du serveur dans `.env.production` puis **rebuilder** ; vérifier que l'API tourne |
+| Admin web : erreurs CORS | Front sans proxy + origine absente | Utiliser le proxy Nginx, ou ajouter l'origine à `BACKEND_CORS_ORIGINS` puis redémarrer l'API |
+| Admin web : 404 sur `/api/...` | `VITE_API_BASE_URL` sans port et sans proxy | Ajouter le proxy Nginx, ou mettre `:8000` dans l'URL et **rebuilder** |
+| `nginx -t` échoue | Erreur de conf / site par défaut | Corriger la conf ; `sudo rm -f /etc/nginx/sites-enabled/default` |
+| Clone Git « could not resolve host » | DNS/réseau VM | Vérifier bridged+DHCP, ou utiliser `scp` (section 5 option B) |
+| Client distant ne se connecte pas | `CLIENT_API_BASE_URL` sur `127.0.0.1` | Mettre l'IP de la VM |

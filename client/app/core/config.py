@@ -8,9 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def get_client_env_file() -> Path:
-    """Retourne le .env client le plus proche de l'executable."""
+    """Retourne le .env client : a cote de l'executable en priorite, sinon celui embarque."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / ".env"
+        exe_dir = Path(sys.executable).resolve().parent
+        beside_exe = exe_dir / ".env"
+        if beside_exe.exists():
+            return beside_exe
+        # .env embarque par PyInstaller (dossier _internal / _MEIPASS)
+        return Path(getattr(sys, "_MEIPASS", exe_dir)) / ".env"
     return Path.cwd() / ".env"
 
 

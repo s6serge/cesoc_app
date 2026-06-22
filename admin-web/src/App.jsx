@@ -10,6 +10,8 @@ import {
   updateWorkstation,
 } from "./api";
 import cesocLogo from "./assets/cesoc_logo.svg";
+import { AuthProvider, useAuth } from "./auth/AuthContext";
+import LoginPage from "./auth/LoginPage";
 
 const emptyOverview = {
   report: {
@@ -580,7 +582,8 @@ function ReportsPage({ reports, reportDays, onChangeReportDays }) {
   );
 }
 
-export default function App() {
+function AdminConsole() {
+  const { admin, logout } = useAuth();
   const [activePage, setActivePage] = useState(getInitialPage);
   const [dashboardError, setDashboardError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -737,6 +740,12 @@ export default function App() {
             <button className="primary-button" onClick={() => loadOverview()} disabled={loadingDashboard}>
               {loadingDashboard ? "Actualisation..." : "Actualiser les donnees"}
             </button>
+            <div className="header-account">
+              {admin ? <span className="header-account-name">{admin.email}</span> : null}
+              <button type="button" className="secondary-button" onClick={logout}>
+                Deconnexion
+              </button>
+            </div>
           </div>
         </header>
 
@@ -810,5 +819,18 @@ export default function App() {
         </Modal>
       ) : null}
     </div>
+  );
+}
+
+function AuthGate() {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <AdminConsole /> : <LoginPage />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
   );
 }

@@ -50,3 +50,17 @@ class LoginResponse(BaseModel):
     message: str
     user: UserRead
     session: SessionResponse
+
+
+class AdminLoginRequest(BaseModel):
+    """Payload de connexion administrateur."""
+
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(max_length=128)
+
+
+class AdminLoginResponse(BaseModel):
+    """Reponse de connexion administrateur (usage local, sans jeton)."""
+
+    message: str
+    user: UserRead
