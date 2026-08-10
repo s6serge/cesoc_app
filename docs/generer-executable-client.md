@@ -160,6 +160,7 @@ CLIENT_APP_NAME=CESOC Desktop
 CLIENT_API_BASE_URL=http://10.216.10.38:8000/api/v1
 CLIENT_DEFAULT_WORKSTATION=POSTE-01
 CLIENT_SESSION_LIMIT_MINUTES=60
+CLIENT_SESSION_WARNING_MINUTES=15,5,1
 CLIENT_LOGIN_KIOSK_ENABLED=true
 CLIENT_BROWSER_HOME_URL=https://www.google.com
 CLIENT_WORD_EXECUTABLE=winword.exe
@@ -170,6 +171,19 @@ CLIENT_PRINT_MONITOR_INTERVAL_MS=250
 
 > ⚠️ Le `.env` qui compte est celui **à côté de `cesoc-client.exe`**, pas celui dans `_internal\`.
 
+Détail de chaque variable : [annexe C du guide d'installation](guide-installation.md#annexe-c--toutes-les-variables-de-configuration).
+
+### Mode kiosque — à connaître avant de déployer
+
+Avec `CLIENT_LOGIN_KIOSK_ENABLED=true` (valeur par défaut) :
+
+- l'écran de connexion s'affiche **plein écran, sans bordure et au premier plan** ;
+- le bouton **« Quitter »** de cet écran demande confirmation puis **ferme la session Windows
+  du poste** (comportement voulu sur un poste en libre-service).
+
+Pour une machine de test où ce comportement gêne, mettez `CLIENT_LOGIN_KIOSK_ENABLED=false` :
+l'écran de connexion devient une fenêtre normale, redimensionnable.
+
 ---
 
 ## 8. Tester
@@ -177,8 +191,18 @@ CLIENT_PRINT_MONITOR_INTERVAL_MS=250
 Double-cliquez sur `dist\cesoc-client\cesoc-client.exe`.
 L'interface doit s'ouvrir et viser **l'IP du serveur** (pas `127.0.0.1`).
 
-Pour ouvrir une session, il faut un utilisateur créé via la console admin
-(`http://10.216.10.38`).
+Contrôles rapides :
+
+| Point | Attendu |
+|---|---|
+| « Postes disponibles » en haut de l'écran | Un nombre > 0 (sinon l'API est injoignable) |
+| Liste **Poste** | Contient les postes déclarés dans la console admin |
+| **« Première visite ? Créer un compte »** | Crée un compte usager puis revient à la connexion |
+| **« Ouvrir la session »** | Le panneau de session s'ancre à droite de l'écran |
+
+> ℹ️ Les usagers **créent eux-mêmes leur compte** depuis cet écran ; la console admin ne crée
+> pas de comptes usagers (elle gère les quotas et les mots de passe). Seul le compte
+> **administrateur** se crée en ligne de commande sur le serveur.
 
 ---
 

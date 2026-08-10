@@ -6,6 +6,10 @@ Nginx) sur une **VM Linux (Ubuntu Server)**, pour que les **postes clients Windo
 
 > Les `.exe` du dossier `dist\` sont Windows uniquement. Sur Linux, le serveur tourne
 > **depuis le code source Python** (FastAPI est multiplateforme).
+>
+> 📘 Pour le **parcours complet** (serveur + console + postes + recette de bout en bout),
+> partez de [`guide-installation.md`](guide-installation.md). Le présent document est la
+> référence détaillée de la partie serveur Linux : variantes, options et dépannage.
 
 ---
 
@@ -22,7 +26,7 @@ Nginx) sur une **VM Linux (Ubuntu Server)**, pour que les **postes clients Windo
 | Port de l'API | `8000` |
 | Port de l'admin web (Nginx) | `80` |
 
-> ⚠️ Remplacez `10.216.10.34` par l'IP réelle de votre VM **partout** dans ce document.
+> ⚠️ Remplacez `10.216.10.38` par l'IP réelle de votre VM **partout** dans ce document.
 > ⚠️ `cesoc123` est un mot de passe d'exemple : mettez un mot de passe solide en production.
 
 ---
@@ -119,7 +123,7 @@ sudo -u cesoc git clone https://github.com/s6serge/cesoc_app.git /opt/cesoc_app
 Sur le **PC Windows** (PowerShell) :
 
 ```powershell
-scp -r c:\Users\tiamk\Desktop\Projet_Cesoc\cesoc_app\* backappli@10.216.10.34:/tmp/cesoc_app
+scp -r c:\Users\tiamk\Desktop\Projet_Cesoc\cesoc_app\* backappli@10.216.10.38:/tmp/cesoc_app
 ```
 
 Puis sur la VM :
@@ -172,7 +176,7 @@ DATABASE_URL=postgresql+psycopg://cesoc:cesoc123@localhost:5432/cesoc_print_db
 # Origine de la console admin web (voir section 11).
 # Avec le Nginx-proxy de ce guide, le front est en meme origine -> cette ligne
 # devient facultative. La laisser pour le mode "sans proxy".
-BACKEND_CORS_ORIGINS=http://10.216.10.34,http://10.216.10.34:5173
+BACKEND_CORS_ORIGINS=http://10.216.10.38,http://10.216.10.38:5173
 ```
 
 > ⚠️ Le préfixe **`postgresql+psycopg://`** est indispensable. Une URL `postgresql://`
@@ -215,8 +219,8 @@ sudo -u cesoc .venv/bin/python -m uvicorn server.app.main:app --host 0.0.0.0 --p
 
 Depuis le **PC Windows**, dans un navigateur :
 
-- `http://10.216.10.34:8000/health` → doit renvoyer `{"status":"ok"}`
-- `http://10.216.10.34:8000/docs` → documentation interactive de l'API
+- `http://10.216.10.38:8000/health` → doit renvoyer `{"status":"ok"}`
+- `http://10.216.10.38:8000/docs` → documentation interactive de l'API
 
 Si OK, arrêter avec `Ctrl + C` et passer au service (section 10).
 
@@ -290,7 +294,7 @@ sudo -u cesoc nano .env.production
 Contenu (voir le choix d'URL ci-dessous) :
 
 ```ini
-VITE_API_BASE_URL=http://10.216.10.34/api/v1
+VITE_API_BASE_URL=http://10.216.10.38/api/v1
 ```
 
 Builder :
@@ -321,7 +325,7 @@ Contenu — **ce proxy `/api/` évite tout problème de CORS** (front et API sur
 ```nginx
 server {
     listen 80;
-    server_name 10.216.10.34;
+    server_name 10.216.10.38;
 
     root /var/www/cesoc-admin;
     index index.html;
@@ -352,18 +356,18 @@ sudo systemctl reload nginx
 > ❌ Pièges évités : pas de `Sudo Mkdir /etc/sites/enabled` (commande inexistante).
 > Le dossier `/etc/nginx/sites-enabled` existe déjà ; on y crée juste le lien.
 
-Tester depuis le PC Windows : `http://10.216.10.34`
+Tester depuis le PC Windows : `http://10.216.10.38`
 
 ### 11.3 Variante SANS proxy Nginx
 
 Si vous ne voulez pas du proxy, le front doit viser l'API **avec le port** :
 
 ```ini
-VITE_API_BASE_URL=http://10.216.10.34:8000/api/v1
+VITE_API_BASE_URL=http://10.216.10.38:8000/api/v1
 ```
 
 …et dans ce cas il **faut** que `BACKEND_CORS_ORIGINS` (section 7) contienne l'origine du
-front (`http://10.216.10.34`), puis `sudo systemctl restart cesoc-api`.
+front (`http://10.216.10.38`), puis `sudo systemctl restart cesoc-api`.
 
 ### 11.4 Créer le compte administrateur
 
@@ -390,7 +394,7 @@ sudo -u cesoc .venv/bin/python -m server.scripts.create_admin \
 > [print(u.email, u.role) for u in db.scalars(select(User).where(User.role=='admin'))] or print('Aucun admin')"
 > ```
 
-Connectez-vous ensuite sur `http://10.216.10.34` avec cet email et ce mot de passe.
+Connectez-vous ensuite sur `http://10.216.10.38` avec cet email et ce mot de passe.
 
 ---
 
@@ -408,14 +412,21 @@ sudo ufw status
 
 ## 13. Configurer les postes clients Windows
 
-Sur chaque poste, dans `cesoc-client\_internal\.env` :
+Sur chaque poste, créez ou éditez le fichier `.env` placé **à côté de `cesoc-client.exe`** :
 
 ```ini
-CLIENT_API_BASE_URL=http://10.216.10.34:8000/api/v1
+CLIENT_API_BASE_URL=http://10.216.10.38:8000/api/v1
+CLIENT_DEFAULT_WORKSTATION=POSTE-01
 ```
 
-> Le client desktop appelle directement l'API sur le port 8000 (il n'utilise pas Nginx).
-> Un modèle existe : `dist\cesoc-client\_internal\.env.machine-distante`.
+> ⚠️ Le client lit **en priorité** le `.env` situé à côté de l'exécutable ; celui de
+> `_internal\` n'est que la valeur par défaut embarquée au moment du build. Modifier
+> uniquement `_internal\.env` est sans effet si un `.env` existe à côté du `.exe`.
+>
+> Le client desktop appelle directement l'API sur le **port 8000** (il ne passe pas par
+> Nginx) : ce port doit rester ouvert même avec le proxy de la section 11.
+>
+> Génération de l'exécutable : [`generer-executable-client.md`](generer-executable-client.md).
 
 ---
 
