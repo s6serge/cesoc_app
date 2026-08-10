@@ -21,6 +21,7 @@ a = Analysis(
         "win32api",
         "win32print",
         "win32con",
+        "win32timezone",
     ],
     hookspath=[],
     hooksconfig={},

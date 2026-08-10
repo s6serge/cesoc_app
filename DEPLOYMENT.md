@@ -1,5 +1,24 @@
 # Guide de déploiement CESOC
 
+Ce document regroupe les **variantes de déploiement sous Windows** (machine de développement,
+poste unique, serveur Windows dédié).
+
+> 📘 Pour l'installation **recommandée et complète** (serveur Linux + console web + postes,
+> avec la recette de bout en bout), suivez [`docs/guide-installation.md`](docs/guide-installation.md).
+
+> ⚠️ **Étape indispensable quelle que soit la procédure** : la console d'administration exige un
+> compte de rôle `admin`, et aucun n'existe par défaut. Après le premier démarrage de l'API,
+> depuis la racine du projet avec l'environnement Python activé :
+>
+> ```powershell
+> python -m server.scripts.create_admin --email admin@cesoc.local --password "UnMotDePasseSolide"
+> ```
+>
+> Sans cela, la console répondra « Identifiants invalides ». L'exécutable `cesoc-server.exe`
+> **ne permet pas** de créer ce compte : il faut le code source et un Python installé.
+
+---
+
 ## Procedure A — Démarrer sur la machine de développement
 
 > Utilise le code source directement, plus pratique pour tester.
@@ -154,13 +173,16 @@ doit renvoyer `{"status":"ok"}`.
 
 ### Étape 5 — Configurer chaque poste CLIENT
 
-Sur chaque poste, copier `dist\cesoc-client\` puis dans `_internal\.env` mettre :
+Sur chaque poste, copier `dist\cesoc-client\` puis créer un fichier `.env` **à côté de
+`cesoc-client.exe`** (et non dans `_internal\`) :
 
 ```ini
 CLIENT_API_BASE_URL=http://10.216.12.25:8000/api/v1
+CLIENT_DEFAULT_WORKSTATION=POSTE-01
 ```
 
-(Un modele tout pret existe : `_internal\.env.machine-distante` — le renommer en `.env`.)
+> ⚠️ Le client lit **en priorité** le `.env` situé à côté de l'exécutable ; celui de
+> `_internal\` n'est que la valeur par défaut embarquée au build.
 
 ### Étape 6 — Servir la console ADMIN WEB
 
@@ -171,8 +193,8 @@ Sur la machine qui servira l'admin-web (souvent la machine serveur elle-meme) :
 
 ```powershell
 cd admin-web
-# 1. Definir l'URL de l'API AVANT le build
-"VITE_API_BASE_URL=http://10.216.12.25:8000/api/v1" | Out-File -Encoding utf8 .env
+# 1. Definir l'URL de l'API AVANT le build (.env.production est prioritaire sur .env au build)
+"VITE_API_BASE_URL=http://10.216.12.25:8000/api/v1" | Out-File -Encoding utf8 .env.production
 # 2. Builder
 npm install
 npm run build
@@ -185,12 +207,26 @@ Les administrateurs ouvrent alors `http://10.216.12.25:5173` dans leur navigateu
 > L'origine `http://10.216.12.25:5173` doit figurer dans `BACKEND_CORS_ORIGINS` du serveur (Étape 2),
 > sinon le navigateur bloquera les appels a l'API.
 
+### Étape 7 — Créer le compte administrateur
+
+Sans compte de rôle `admin`, la console refusera toute connexion. Sur une machine disposant du
+**code source et de Python** (typiquement la machine de développement), en pointant vers la même
+base que le serveur :
+
+```powershell
+python -m server.scripts.create_admin --email admin@cesoc.local --password "UnMotDePasseSolide"
+```
+
+> ⚠️ Avec une base **SQLite**, le script doit être exécuté **sur la machine serveur**, dans le
+> dossier contenant `cesoc_mvp.db` : la base est un simple fichier local, propre à cette machine.
+
 ---
 
 ## Résumé rapide
 
 | Situation | Quoi faire |
 |---|---|
+| **Installation complète, pas à pas** | **Voir [docs/guide-installation.md](docs/guide-installation.md)** |
 | Développement (machine dev) | `uvicorn` + `python -m client.app.main` |
 | Machine cliente (même réseau) | Copier `dist\`, modifier `.env`, lancer les `.exe` |
 | **Serveur sur machine dédiée (LAN)** | **Procedure C : IP fixe + pare-feu + CORS + `.env` clients/admin** |

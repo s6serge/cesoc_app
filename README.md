@@ -1,46 +1,81 @@
 # CESOC App
 
-Application de gestion des postes informatiques clients sur Windows.
+Application de gestion des postes informatiques clients sur Windows : ouverture de session
+encadrée, durée limitée et contrôle du quota quotidien d'impression.
 
-## MVP disponible
+## Les trois composants
 
-Le MVP actuel couvre les points suivants :
+| Composant | Rôle | Techno |
+|---|---|---|
+| `server/` | API centrale, logique métier, base de données | Python 3.12, FastAPI, SQLAlchemy |
+| `client/` | Application des postes Windows (session + surveillance impression) | Python 3.12, PySide6, pywin32 |
+| `admin-web/` | Console d'administration dans le navigateur | React 18, Vite |
 
-- connexion applicative d'un usager sur un poste
-- ouverture et fermeture d'une session
-- suivi des sessions actives
-- controle du quota quotidien d'impression
-- rapport journalier de base
-- donnees de demonstration chargees automatiquement
+## Documentation
+
+| Document | Pour qui | Contenu |
+|---|---|---|
+| [`docs/guide-installation.md`](docs/guide-installation.md) | Installateur | **Installation complète pas à pas** (serveur, console, postes, recette) |
+| [`docs/guide-utilisateur.md`](docs/guide-utilisateur.md) | Usagers et administrateurs | Utilisation quotidienne |
+| [`docs/deploiement-serveur-linux.md`](docs/deploiement-serveur-linux.md) | Installateur | Déploiement Linux détaillé et dépannage |
+| [`docs/generer-executable-client.md`](docs/generer-executable-client.md) | Installateur | Génération de `cesoc-client.exe` |
+| [`docs/documentation-technique.md`](docs/documentation-technique.md) | Développeur | Référence API, modèle de données, règles métier |
+| [`docs/architecture.md`](docs/architecture.md) | Développeur | Découpage en couches |
+| [`docs/desktop-mvp.md`](docs/desktop-mvp.md) | Développeur | État des fonctions du client desktop |
+| [`docs/mvp-test.md`](docs/mvp-test.md) | Développeur | Parcours de test de l'API |
+| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Installateur | Variantes de déploiement Windows |
+
+## Fonctionnalités
+
+**Sur le poste (client desktop)**
+
+- écran d'accueil plein écran (mode kiosque) avec création de compte par l'usager
+- connexion par email + mot de passe, sur un poste sélectionné dans la liste
+- panneau de session ancré à droite de l'écran : identité, compte à rebours, quota, dossier de travail
+- minuteur local avec alertes avant la fin (par défaut 15, 5 et 1 minute) puis fermeture automatique
+- création automatique d'un dossier de travail par session
+- surveillance des nouveaux travaux d'impression Windows et blocage automatique au-delà du quota
+- changement de mot de passe depuis le panneau
+- réduction dans la barre des tâches, mémorisation de la position de la fenêtre
+- fermeture de session confirmée, avec fermeture des applications lancées par CESOC
+
+**Dans la console admin (web)**
+
+- connexion réservée aux comptes de rôle `admin`
+- tableau de bord du jour : connexions, sessions actives, minutes, pages, impressions bloquées
+- gestion des clients : recherche, octroi de pages supplémentaires pour la journée, réinitialisation de mot de passe
+- gestion des postes : création, activation / désactivation
+- rapports journaliers sur 7 à 90 jours, avec export CSV
 
 ## Structure du projet
 
 ```text
 cesoc_app/
-├── client/
-├── docs/
-├── infra/
-├── server/
-├── shared/
+├── admin-web/       console d'administration React
+├── client/          application desktop Windows
+├── docs/            documentation
+├── infra/           scripts d'installation locale
+├── server/          API FastAPI
+├── shared/          contrats communs
 └── pyproject.toml
 ```
 
-## Lancer le MVP
+## Démarrage rapide (machine de développement)
 
-1. Creer et activer le virtualenv :
+1. Créer et activer le virtualenv :
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-2. Installer les dependances :
+2. Installer les dépendances :
 
 ```powershell
 python -m pip install -e .
 ```
 
-3. Copier l'exemple d'environnement si necessaire :
+3. Copier l'exemple d'environnement :
 
 ```powershell
 Copy-Item .env.example .env
@@ -52,37 +87,23 @@ Copy-Item .env.example .env
 python -m uvicorn server.app.main:app --reload
 ```
 
-5. Ouvrir Swagger :
+5. Ouvrir Swagger : <http://127.0.0.1:8000/docs>
 
-```text
-http://127.0.0.1:8000/docs
+Un script fait les étapes 1 à 3 :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\infra\scripts\bootstrap.ps1
 ```
 
-## Lancer le client desktop
+### Client desktop
 
-Une fois l'API lancee, demarrer le client Windows :
+Une fois l'API lancée :
 
 ```powershell
 .\.venv\Scripts\python.exe -m client.app.main
 ```
 
-Le client propose :
-
-- connexion d'un usager sur un poste
-- passage en mini-interface de session apres connexion
-- affichage du poste et de la session en cours
-- minuterie locale de session
-- alertes automatiques avant fin de session
-- ouverture d'outils utiles : Internet, Word, Fichiers
-- creation d'un dossier de travail par session
-- surveillance des nouveaux jobs d'impression Windows pendant la session
-- tentative de blocage automatique d'un job si le quota quotidien est depasse
-- masquage du panneau dans la zone de notification
-- memorisation de la position et de la taille de la fenetre
-- fermeture confirmee de la session et fermeture des applis suivies
-- vue rapide centree sur le temps de session et les informations utiles
-
-## Lancer l'admin web
+### Console admin
 
 Depuis un autre terminal :
 
@@ -92,42 +113,34 @@ npm install
 npm run dev
 ```
 
-Puis ouvrir :
+Puis ouvrir <http://localhost:5173>.
+
+> ⚠️ La console exige un compte de rôle `admin`. Il n'en existe aucun par défaut — créez-le
+> après le premier démarrage de l'API :
+>
+> ```powershell
+> python -m server.scripts.create_admin --email admin@cesoc.local --password "admin123"
+> ```
+
+## Données présentes au premier démarrage
+
+Les tables sont créées automatiquement au démarrage de l'API, et trois postes sont insérés :
+
+- `POSTE-01`, `POSTE-02`, `POSTE-03` (emplacement « Accueil »)
+
+**Aucun utilisateur n'est créé** : les usagers s'inscrivent eux-mêmes depuis l'écran d'accueil
+du poste, et l'administrateur se crée en ligne de commande (voir ci-dessus).
+
+## Base de données
+
+Par défaut, SQLite pour simplifier les tests locaux :
 
 ```text
-http://localhost:5173
+sqlite:///./cesoc_mvp.db
 ```
 
-## Bootstrap Windows
-
-Pour un demarrage rapide sur Windows, un script de bootstrap est disponible :
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\infra\scripts\bootstrap.ps1
-```
-
-## Donnees de test
-
-Utilisateurs :
-
-- `CLI-001`
-- `CLI-002`
-- `ADM-001`
-
-Postes :
-
-- `POSTE-01`
-- `POSTE-02`
-- `POSTE-03`
-
-## Base de donnees
-
-Par defaut, le MVP utilise `SQLite` pour simplifier les tests locaux :
-
-- `sqlite:///./cesoc_mvp.db`
-
-Pour utiliser PostgreSQL, definir `DATABASE_URL` dans `.env`, par exemple :
+Pour PostgreSQL, définir `DATABASE_URL` dans `.env` — le préfixe `+psycopg` est obligatoire :
 
 ```env
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/cesoc_app
+DATABASE_URL=postgresql+psycopg://cesoc:cesoc123@localhost:5432/cesoc_print_db
 ```
